@@ -16,6 +16,10 @@ app.use(express.static(path.join(__dirname, "public")));
 
 // ---------- helpers ----------
 const HOUR = 3600 * 1000;
+const PICKUP_HOURS = 24; // сколько ждём выдачи после оплаты
+// Срок выдачи не может быть позже конца самой аренды.
+const pickupUntil = (start, due) => new Date(Math.min(new Date(start).getTime() + PICKUP_HOURS * HOUR, new Date(due).getTime()));
+const pickupExpired = r => !r.picked_up_at && !!r.pickup_until && new Date(r.pickup_until) < new Date();
 const iso = d => d.toISOString();
 const wrap = fn => async (req, res) => {
   try { await fn(req, res); }
@@ -49,6 +53,7 @@ const signToken = u => jwt.sign({ id: u.id }, SECRET, { expiresIn: "7d" });
 
 function calcOverdue(rental, now = new Date()) {
   const item = db.prepare("SELECT price_hour FROM items WHERE id=?").get(rental.item_id);
+  if (!rental.picked_up_at) return { hours: 0, fee: 0 }; // предмет остался в ячейке, просрочки нет
   const overMs = now - new Date(rental.due_at);
   if (overMs <= 0) return { hours: 0, fee: 0 };
   const hours = Math.ceil(overMs / HOUR);
@@ -60,6 +65,7 @@ function rentalView(r) {
   return {
     ...r,
     stage: r.status === "returned" ? "returned" : r.picked_up_at ? "picked" : "paid",
+    pickup_expired: r.status === "active" && pickupExpired(r),
     overdue_hours: o.hours,
     overdue_fee: o.fee,
     is_overdue: r.status === "active" && o.hours > 0,
@@ -164,9 +170,9 @@ app.post("/api/rentals", auth(), wrap((req, res) => {
     const due = new Date(start.getTime() + qty * (unit === "hour" ? HOUR : 24 * HOUR));
     const base = qty * (unit === "hour" ? item.price_hour : item.price_day);
     const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
-    const r = db.prepare(`INSERT INTO rentals(user_id,cell_id,item_id,locker_id,unit,quantity,start_at,due_at,pickup_code,base_price,deposit)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(req.user.id, cell.id, item.id, cell.locker_id, unit, qty, iso(start), iso(due), code, base, item.deposit);
+    const r = db.prepare(`INSERT INTO rentals(user_id,cell_id,item_id,locker_id,unit,quantity,start_at,due_at,pickup_until,pickup_code,base_price,deposit)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(req.user.id, cell.id, item.id, cell.locker_id, unit, qty, iso(start), iso(due), iso(pickupUntil(start, due)), code, base, item.deposit);
     db.prepare("UPDATE cells SET status='rented' WHERE id=?").run(cell.id);
     return { id: Number(r.lastInsertRowid) };
   });
@@ -192,7 +198,9 @@ app.get("/api/rentals/:id/qr", auth(), wrap(async (req, res) => {
   if (r.status !== "active") return bad(res, "Аренда уже завершена");
   const payload = `TOOLBOX:${r.id}:${r.pickup_code}`;
   const dataUrl = await QRCode.toDataURL(payload, { margin: 1, width: 320, color: { dark: "#023E44", light: "#FFFFFF" } });
-  res.json({ payload, code: r.pickup_code, dataUrl });
+  res.json({ payload, code: r.pickup_code, dataUrl, stage: rentalView(r).stage, pickup_expired: pickupExpired(r),
+    locker_name: r.locker_name, locker_address: r.locker_address, city: r.city, cell_number: r.cell_number,
+    pickup_until: r.pickup_until, due_at: r.due_at });
 }));
 
 app.post("/api/rentals/:id/extend", auth(), wrap((req, res) => {
@@ -200,10 +208,12 @@ app.post("/api/rentals/:id/extend", auth(), wrap((req, res) => {
   if (r.status !== "active") return bad(res, "Аренда завершена");
   const hours = Number(req.body && req.body.hours);
   if (!Number.isInteger(hours) || hours < 1 || hours > 72) return bad(res, "От 1 до 72 часов");
+  if (pickupExpired(r)) return bad(res, "Срок выдачи истёк, продлить нельзя");
   if (calcOverdue(r).hours > 0) return bad(res, "Аренда просрочена — сначала верните предмет");
   const add = hours * r.price_hour;
   const due = new Date(new Date(r.due_at).getTime() + hours * HOUR);
-  db.prepare("UPDATE rentals SET due_at=?, base_price=base_price+? WHERE id=?").run(iso(due), add, r.id);
+  db.prepare("UPDATE rentals SET due_at=?, pickup_until=?, base_price=base_price+? WHERE id=?")
+    .run(iso(due), iso(pickupUntil(r.start_at, due)), add, r.id);
   res.json(rentalView(db.prepare(RENTAL_SELECT + " WHERE r.id=?").get(r.id)));
 }));
 
@@ -229,6 +239,7 @@ app.post("/api/locker/unlock", wrap((req, res) => {
   if (!lockerId || !code) return bad(res, "Укажите постомат и код");
   const r = db.prepare(RENTAL_SELECT + " WHERE r.locker_id=? AND r.pickup_code=? AND r.status='active'").get(Number(lockerId), String(code));
   if (!r) return bad(res, "Неверный код или аренда не относится к этому постомату", 404);
+  if (pickupExpired(r)) return bad(res, "Срок выдачи истёк. Отмените аренду в «Мои аренды» или напишите в поддержку", 410);
   const pickup = !r.picked_up_at; // первое открытие это выдача, дальше ячейка открывается для возврата
   if (pickup) db.prepare("UPDATE rentals SET picked_up_at=? WHERE id=?").run(iso(new Date()), r.id);
   res.json({ ok: true, action: pickup ? "pickup" : "return", cell_number: r.cell_number, item_name: r.item_name,

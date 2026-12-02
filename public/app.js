@@ -5,6 +5,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const money = n => Number(n || 0).toLocaleString("ru-RU") + " ₸";
 const fmtDT = s => s ? new Date(s).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
 
+const SUPPORT = { phone: "+7 700 000 00 00", telegram: "@toolboxkz_support" };
+const supportHtml = () => `<a href="tel:${SUPPORT.phone.replace(/\s/g, "")}">${SUPPORT.phone}</a>, Telegram <a href="https://t.me/${SUPPORT.telegram.slice(1)}" target="_blank" rel="noopener">${SUPPORT.telegram}</a>`;
 const OVERDUE_MULTIPLIER = 1.5; // как на сервере
 
 let state = { user: null, token: localStorage.getItem("tb_token") };
@@ -193,9 +195,15 @@ async function startRent({ cellId, itemId }) {
 
 async function showQR(id, fresh = false) {
   const q = await api(`/rentals/${id}/qr`);
-  openModal(`<div class="qr"><h2 style="margin-top:0">${fresh ? "Оплачено ✅" : "Код выдачи"}</h2>
-    <p class="muted small">Покажите QR на постомате или введите код вручную</p>
+  const picked = q.stage === "picked";
+  openModal(`<div class="qr"><h2 style="margin-top:0">${fresh ? "Оплачено ✅" : picked ? "Код возврата" : "Код выдачи"}</h2>
     <img src="${q.dataUrl}" alt="QR"><div class="code">${esc(q.code)}</div>
+    <ol class="small" style="text-align:left;padding-left:20px">
+      <li><b>Где:</b> ${esc(q.locker_name)}, ${esc(q.city)}, ${esc(q.locker_address)}, ячейка №${q.cell_number}</li>
+      <li><b>Как открыть:</b> покажите QR на экране или введите 6-значный код на постомате</li>
+      <li>${picked ? `<b>Вернуть до:</b> ${fmtDT(q.due_at)}` : `<b>Забрать до:</b> ${fmtDT(q.pickup_until)}${q.pickup_expired ? ` <span class="tag red">срок истёк</span>` : ""}`}</li>
+    </ol>
+    <p class="small" style="text-align:left"><b>Не открывается ячейка?</b> ${supportHtml()}</p>
     <button class="btn" onclick="closeModal();location.hash='#/account';route()">Мои аренды</button></div>`);
 }
 
@@ -254,9 +262,12 @@ async function account() {
     <div class="small muted">${esc(r.locker_name)} · ячейка №${r.cell_number}</div>
     <div class="small">Вернуть до: <b>${fmtDT(r.due_at)}</b> ${r.is_overdue ? `<span class="tag red">просрочка ${r.overdue_hours} ч · +${money(r.overdue_fee)}</span>` : ""}</div>
     <div class="small">Оплачено: ${money(r.base_price)} · залог ${money(r.deposit)}</div>
-    <div class="row" style="margin-top:6px"><button class="btn sm" onclick="showQR(${r.id})">QR / код</button>
-    <button class="btn sm ghost" onclick="extendRental(${r.id})" ${r.is_overdue ? "disabled" : ""}>Продлить</button>
-    <button class="btn sm danger" onclick="returnRental(${r.id})">Вернуть</button></div></div>`).join("") || `<p class="muted">Нет активных аренд. <a href="#/catalog">Выбрать предмет</a></p>`}</div>
+    ${r.stage === "paid" ? `<div class="small">Забрать до: <b>${fmtDT(r.pickup_until)}</b> ${r.pickup_expired ? `<span class="tag red">срок истёк</span>` : ""}</div>
+    ${r.pickup_expired ? "" : `<button class="btn" style="width:100%;margin-top:6px;background:var(--accent);color:var(--dark)" onclick="showQR(${r.id})">📱 Показать QR</button>`}` : ""}
+    <div class="row" style="margin-top:6px">${r.stage === "picked" ? `<button class="btn sm" onclick="showQR(${r.id})">QR / код</button>` : ""}
+    <button class="btn sm ghost" onclick="extendRental(${r.id})" ${r.is_overdue || r.pickup_expired ? "disabled" : ""}>Продлить</button>
+    ${r.stage === "picked" ? `<button class="btn sm danger" onclick="returnRental(${r.id})">Вернуть</button>`
+      : `<button class="btn sm ghost" onclick="returnRental(${r.id}, false)">Отменить аренду</button>`}</div></div>`).join("") || `<p class="muted">Нет активных аренд. <a href="#/catalog">Выбрать предмет</a></p>`}</div>
   <h2>История</h2>
   ${done.length ? `<div class="tbl"><table><tr><th>Предмет</th><th>Постомат</th><th>Период</th><th>Этап</th><th>Списано</th></tr>${done.map(r => `<tr>
     <td>${esc(r.emoji)} ${esc(r.item_name)}</td><td>${esc(r.locker_name)}</td><td>${fmtDT(r.start_at)} → ${fmtDT(r.returned_at)}</td><td>${stageHtml(r)}</td>
@@ -271,8 +282,9 @@ async function extendRental(id) {
     catch (e) { $("#eerr").textContent = e.message; }
   };
 }
-async function returnRental(id) {
-  if (!confirm("Вернуть предмет? Убедитесь, что вы положили его в ячейку и закрыли дверцу.")) return;
+async function returnRental(id, picked = true) {
+  if (!confirm(picked ? "Вернуть предмет? Убедитесь, что вы положили его в ячейку и закрыли дверцу."
+    : "Вы ещё не забрали предмет. Аренда завершится, залог освободится полностью, оплата за аренду не возвращается. Отменить?")) return;
   try {
     const r = await api(`/rentals/${id}/return`, { method: "POST" });
     toast(r.extra_fee ? `Возврат принят. Штраф за просрочку ${money(r.extra_fee)}, залог возвращён: ${money(r.deposit_released)}` : `Возврат принят. Залог ${money(r.deposit_released)} освобождён`);

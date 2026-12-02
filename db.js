@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS rentals (
   deposit INTEGER NOT NULL,
   extra_fee INTEGER NOT NULL DEFAULT 0,
   total_charged INTEGER,
+  pickup_until TEXT,             -- до какого времени можно забрать
   picked_up_at TEXT              -- первое открытие ячейки на терминале
 );
 CREATE INDEX IF NOT EXISTS idx_rentals_user ON rentals(user_id);
@@ -105,6 +106,7 @@ function addColumn(table, column, type) {
   return true;
 }
 function upgrade() {
+  addColumn("rentals", "pickup_until", "TEXT");
   addColumn("rentals", "picked_up_at", "TEXT");
 }
 

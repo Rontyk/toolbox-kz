@@ -35,6 +35,11 @@ db.ready.then(() => { const server = app.listen(0, async () => {
     // qr + terminal
     r = await call("GET", "/rentals/mine"); assert.equal(r.data[0].stage, "paid"); ok("после оплаты этап «Оплачено»");
     r = await call("GET", `/rentals/${rid}/qr`); assert(r.data.dataUrl.startsWith("data:image/png")); ok("QR сгенерирован");
+    assert(r.data.locker_name && r.data.locker_address && r.data.pickup_until); assert(r.data.pickup_until <= r.data.due_at); ok("в QR есть адрес и срок выдачи, не позже конца аренды");
+    r = await call("GET", "/rentals/mine"); const pu = r.data[0].pickup_until;
+    db.prepare("UPDATE rentals SET pickup_until=? WHERE id=?").run(new Date(Date.now() - 1000).toISOString(), rid);
+    r = await call("POST", "/locker/unlock", { lockerId: 1, code }); assert.equal(r.status, 410); ok("после срока выдачи ячейка не открывается");
+    db.prepare("UPDATE rentals SET pickup_until=? WHERE id=?").run(pu, rid);
     r = await call("POST", "/locker/unlock", { lockerId: 1, code }); assert(r.data.ok && r.data.cell_number === cell.number && r.data.action === "pickup"); ok("терминал открывает ячейку по коду");
     r = await call("POST", "/locker/unlock", { lockerId: 1, code: "TOOLBOX:" + rid + ":" + code }); assert(r.data.ok && r.data.action === "return"); ok("терминал принимает QR-пейлоад");
     r = await call("GET", "/rentals/mine"); assert(r.data[0].stage === "picked" && r.data[0].picked_up_at); ok("после открытия ячейки этап «Забрано»");
@@ -56,6 +61,7 @@ db.ready.then(() => { const server = app.listen(0, async () => {
     // limit 3 active
     const free = (await call("GET", "/lockers/3")).data.cells.filter(c => c.item_id && c.status === "available");
     for (let i = 0; i < 3; i++) assert.equal((await call("POST", "/rentals", { cellId: free[i].id, unit: "day", quantity: 1 })).status, 201);
+    r = await call("GET", "/rentals/mine"); assert.equal(new Date(r.data[0].pickup_until) - new Date(r.data[0].start_at), 24 * 3600e3); ok("срок выдачи 24 часа после оплаты");
     r = await call("POST", "/rentals", { cellId: free[3].id, unit: "day", quantity: 1 }); assert.equal(r.status, 400); ok("лимит 3 активных аренд");
 
     // permissions
