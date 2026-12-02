@@ -66,6 +66,7 @@ function rentalView(r) {
     ...r,
     stage: r.status === "returned" ? "returned" : r.picked_up_at ? "picked" : "paid",
     pickup_expired: r.status === "active" && pickupExpired(r),
+    deposit_released: r.status === "returned" ? r.deposit - r.extra_fee : 0,
     overdue_hours: o.hours,
     overdue_fee: o.fee,
     is_overdue: r.status === "active" && o.hours > 0,
@@ -224,12 +225,12 @@ app.post("/api/rentals/:id/return", auth(), wrap((req, res) => {
   const over = calcOverdue(r, now);
   const extra = Math.min(over.fee, r.deposit); // overdue fee is withheld from the deposit
   tx(() => {
-    db.prepare("UPDATE rentals SET status='returned', returned_at=?, extra_fee=?, total_charged=? WHERE id=?")
-      .run(iso(now), extra, r.base_price + extra, r.id);
+    db.prepare("UPDATE rentals SET status='returned', returned_at=?, extra_fee=?, total_charged=?, deposit_status=?, deposit_reason=? WHERE id=?")
+      .run(iso(now), extra, r.base_price + extra, extra > 0 ? "withheld" : "released", extra > 0 ? `просрочка ${over.hours} ч` : null, r.id);
     db.prepare("UPDATE cells SET status='available' WHERE id=?").run(r.cell_id);
   });
   const full = db.prepare(RENTAL_SELECT + " WHERE r.id=?").get(r.id);
-  res.json({ ...rentalView(full), deposit_released: r.deposit - extra });
+  res.json(rentalView(full));
 }));
 
 // Locker terminal emulator: enter code (or scanned QR) at a locker -> cell opens

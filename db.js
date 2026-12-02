@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS rentals (
   base_price INTEGER NOT NULL,
   deposit INTEGER NOT NULL,
   extra_fee INTEGER NOT NULL DEFAULT 0,
+  deposit_status TEXT NOT NULL DEFAULT 'held', -- held | released | withheld
+  deposit_reason TEXT,           -- причина удержания
   total_charged INTEGER,
   pickup_until TEXT,             -- до какого времени можно забрать
   picked_up_at TEXT              -- первое открытие ячейки на терминале
@@ -108,6 +110,11 @@ function addColumn(table, column, type) {
 function upgrade() {
   addColumn("rentals", "pickup_until", "TEXT");
   addColumn("rentals", "picked_up_at", "TEXT");
+  addColumn("rentals", "deposit_reason", "TEXT");
+  if (addColumn("rentals", "deposit_status", "TEXT NOT NULL DEFAULT 'held'")) {
+    db.exec(`UPDATE rentals SET deposit_status = CASE WHEN extra_fee > 0 THEN 'withheld' ELSE 'released' END,
+      deposit_reason = CASE WHEN extra_fee > 0 THEN 'просрочка' END WHERE status='returned'`);
+  }
 }
 
 function seed() {

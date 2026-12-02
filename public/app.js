@@ -253,6 +253,7 @@ const needLogin = () => { if (!state.user) { location.hash = "#/login"; return t
 async function account() {
   if (needLogin()) return;
   const rs = await api("/rentals/mine");
+  window.myRentals = Object.fromEntries(rs.map(r => [r.id, r]));
   const act = rs.filter(r => r.status === "active"), done = rs.filter(r => r.status !== "active");
   app.innerHTML = `<h1>Мои аренды</h1><p class="muted">${esc(state.user.name)} · ${esc(state.user.email)}</p>
   ${act.length ? stepsHtml(act[0].stage === "paid" ? 3 : 4, act[0].item_name) : ""}
@@ -264,14 +265,19 @@ async function account() {
     <div class="small">Оплачено: ${money(r.base_price)} · залог ${money(r.deposit)}</div>
     ${r.stage === "paid" ? `<div class="small">Забрать до: <b>${fmtDT(r.pickup_until)}</b> ${r.pickup_expired ? `<span class="tag red">срок истёк</span>` : ""}</div>
     ${r.pickup_expired ? "" : `<button class="btn" style="width:100%;margin-top:6px;background:var(--accent);color:var(--dark)" onclick="showQR(${r.id})">📱 Показать QR</button>`}` : ""}
+    ${r.stage === "picked" ? `<div class="sum small"><b>Как вернуть</b><ol style="margin:6px 0 0;padding-left:20px">
+      <li>Подойдите к постомату «${esc(r.locker_name)}»</li><li>Введите код возврата <b>${esc(r.pickup_code)}</b> или покажите QR, откроется та же ячейка №${r.cell_number}</li>
+      <li>Положите предмет и закройте дверцу</li><li>Нажмите «Вернуть» и дождитесь подтверждения</li></ol></div>` : ""}
     <div class="row" style="margin-top:6px">${r.stage === "picked" ? `<button class="btn sm" onclick="showQR(${r.id})">QR / код</button>` : ""}
     <button class="btn sm ghost" onclick="extendRental(${r.id})" ${r.is_overdue || r.pickup_expired ? "disabled" : ""}>Продлить</button>
     ${r.stage === "picked" ? `<button class="btn sm danger" onclick="returnRental(${r.id})">Вернуть</button>`
       : `<button class="btn sm ghost" onclick="returnRental(${r.id}, false)">Отменить аренду</button>`}</div></div>`).join("") || `<p class="muted">Нет активных аренд. <a href="#/catalog">Выбрать предмет</a></p>`}</div>
   <h2>История</h2>
-  ${done.length ? `<div class="tbl"><table><tr><th>Предмет</th><th>Постомат</th><th>Период</th><th>Этап</th><th>Списано</th></tr>${done.map(r => `<tr>
+  ${done.length ? `<div class="tbl"><table><tr><th>Предмет</th><th>Постомат</th><th>Период</th><th>Этап</th><th>Залог</th><th>Списано</th><th></th></tr>${done.map(r => `<tr>
     <td>${esc(r.emoji)} ${esc(r.item_name)}</td><td>${esc(r.locker_name)}</td><td>${fmtDT(r.start_at)} → ${fmtDT(r.returned_at)}</td><td>${stageHtml(r)}</td>
-    <td>${money(r.total_charged)}${r.extra_fee ? ` <span class="tag red">штраф ${money(r.extra_fee)}</span>` : ""}</td></tr>`).join("")}</table></div>` : `<p class="muted">Пока пусто</p>`}`;
+    <td><span class="tag ${r.deposit_status === "withheld" ? "red" : ""}">${esc(depositText(r))}</span></td>
+    <td>${money(r.total_charged)}${r.extra_fee ? ` <span class="tag red">штраф ${money(r.extra_fee)}</span>` : ""}</td>
+    <td><button class="btn sm ghost" onclick="showReceipt(myRentals[${r.id}])">Итог</button></td></tr>`).join("")}</table></div>` : `<p class="muted">Пока пусто</p>`}`;
 }
 
 async function extendRental(id) {
@@ -282,13 +288,28 @@ async function extendRental(id) {
     catch (e) { $("#eerr").textContent = e.message; }
   };
 }
+const depositText = r => r.deposit_status === "withheld" ? `Залог удержан: ${r.deposit_reason || "просрочка"}`
+  : r.deposit_status === "released" ? "Залог освобождён" : "Залог на удержании до возврата";
+function showReceipt(r) {
+  openModal(`<h2 style="margin-top:0">Аренда завершена ✅</h2>
+    <p class="muted small">${esc(r.emoji)} ${esc(r.item_name)} · ${esc(r.locker_name)}</p>
+    ${stageHtml(r)}
+    <div class="sum"><div><span>${r.picked_up_at ? "Возвращено" : "Отменено до выдачи"}</span><b>${fmtDT(r.returned_at)}</b></div>
+      <div><span>Аренда</span><b>${money(r.base_price)}</b></div>
+      ${r.extra_fee ? `<div><span>Доплата за просрочку</span><b>${money(r.extra_fee)}</b></div>` : ""}
+      <div><span>Итого</span><b>${money(r.total_charged)}</b></div>
+      <div><span>Возвращаем из залога</span><b>${money(r.deposit_released)}</b></div></div>
+    <p><span class="tag ${r.deposit_status === "withheld" ? "red" : ""}">${esc(depositText(r))}</span></p>
+    ${r.extra_fee ? `<p class="small">Из залога ${money(r.deposit)} удержано ${money(r.extra_fee)}.</p>` : ""}
+    <button class="btn" onclick="closeModal()">Понятно</button>`);
+}
 async function returnRental(id, picked = true) {
   if (!confirm(picked ? "Вернуть предмет? Убедитесь, что вы положили его в ячейку и закрыли дверцу."
     : "Вы ещё не забрали предмет. Аренда завершится, залог освободится полностью, оплата за аренду не возвращается. Отменить?")) return;
   try {
     const r = await api(`/rentals/${id}/return`, { method: "POST" });
-    toast(r.extra_fee ? `Возврат принят. Штраф за просрочку ${money(r.extra_fee)}, залог возвращён: ${money(r.deposit_released)}` : `Возврат принят. Залог ${money(r.deposit_released)} освобождён`);
-    route();
+    await route();
+    showReceipt(r);
   } catch (e) { toast(e.message, true); }
 }
 
@@ -379,6 +400,6 @@ async function setCell(id, body) {
   try { await api("/admin/cells/" + id, { method: "PUT", body }); toast("Обновлено"); } catch (e) { toast(e.message, true); admin(); }
 }
 
-Object.assign(window, { startRent, showQR, extendRental, returnRental, closeModal, logout, itemForm, delItem, lockerForm, setCell, route, admin });
+Object.assign(window, { startRent, showQR, extendRental, returnRental, showReceipt, closeModal, logout, itemForm, delItem, lockerForm, setCell, route, admin });
 
 (async () => { await loadUser(); route(); })();

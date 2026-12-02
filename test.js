@@ -55,6 +55,7 @@ db.ready.then(() => { const server = app.listen(0, async () => {
     r = await call("POST", `/rentals/${rid}/return`);
     const expected = Math.min(Math.round(3 * cell.price_hour * 1.5), cell.deposit);
     assert.equal(r.data.extra_fee, expected); assert.equal(r.data.deposit_released, cell.deposit - expected); ok(`штраф ×1.5 удержан из залога (${expected} ₸)`);
+    assert.equal(r.data.deposit_status, "withheld"); assert.equal(r.data.deposit_reason, "просрочка 3 ч"); assert.equal(r.data.total_charged, r.data.base_price + expected); ok("залог удержан, причина и доплата записаны");
     r = await call("POST", `/rentals/${rid}/return`); assert.equal(r.status, 400); ok("повторный возврат отклонён");
     r = await call("GET", "/lockers/1"); assert.equal(r.data.cells.find(c => c.id === cell.id).status, "available"); ok("ячейка снова свободна");
 
@@ -63,6 +64,13 @@ db.ready.then(() => { const server = app.listen(0, async () => {
     for (let i = 0; i < 3; i++) assert.equal((await call("POST", "/rentals", { cellId: free[i].id, unit: "day", quantity: 1 })).status, 201);
     r = await call("GET", "/rentals/mine"); assert.equal(new Date(r.data[0].pickup_until) - new Date(r.data[0].start_at), 24 * 3600e3); ok("срок выдачи 24 часа после оплаты");
     r = await call("POST", "/rentals", { cellId: free[3].id, unit: "day", quantity: 1 }); assert.equal(r.status, 400); ok("лимит 3 активных аренд");
+
+    // deposit on time / cancel before pickup
+    const [mine, other] = (await call("GET", "/rentals/mine")).data.filter(x => x.status === "active"); assert.equal(mine.deposit_status, "held");
+    await call("POST", "/locker/unlock", { lockerId: 3, code: mine.pickup_code });
+    r = await call("POST", `/rentals/${mine.id}/return`); assert.equal(r.data.deposit_status, "released"); assert.equal(r.data.deposit_released, mine.deposit); assert(r.data.returned_at); assert.equal(r.data.stage, "returned"); ok("возврат вовремя освобождает залог");
+    db.prepare("UPDATE rentals SET due_at=? WHERE id=?").run(new Date(Date.now() - 5 * 3600e3).toISOString(), other.id);
+    r = await call("POST", `/rentals/${other.id}/return`); assert.equal(r.data.extra_fee, 0); assert.equal(r.data.deposit_status, "released"); ok("невыданный предмет не даёт просрочки");
 
     // permissions
     r = await call("GET", "/admin/stats"); assert.equal(r.status, 403); ok("админка закрыта для обычного пользователя");
