@@ -90,11 +90,22 @@ CREATE TABLE IF NOT EXISTS rentals (
   base_price INTEGER NOT NULL,
   deposit INTEGER NOT NULL,
   extra_fee INTEGER NOT NULL DEFAULT 0,
-  total_charged INTEGER
+  total_charged INTEGER,
+  picked_up_at TEXT              -- первое открытие ячейки на терминале
 );
 CREATE INDEX IF NOT EXISTS idx_rentals_user ON rentals(user_id);
 CREATE INDEX IF NOT EXISTS idx_rentals_status ON rentals(status);
 `);
+}
+
+// Локальная toolbox.db могла быть создана старой версией: добавляем недостающие колонки.
+function addColumn(table, column, type) {
+  if (db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`).get(column)) return false;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  return true;
+}
+function upgrade() {
+  addColumn("rentals", "picked_up_at", "TEXT");
 }
 
 function seed() {
@@ -145,6 +156,7 @@ db.ready = (async () => {
   raw = fs.existsSync(file) ? new SQL.Database(fs.readFileSync(file)) : new SQL.Database();
   raw.exec("PRAGMA foreign_keys = ON;");
   createSchema();
+  upgrade();
   seed();
   saveNow();
 })();

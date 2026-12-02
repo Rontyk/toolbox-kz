@@ -59,6 +59,7 @@ function rentalView(r) {
   const o = r.status === "active" ? calcOverdue(r) : { hours: 0, fee: r.extra_fee };
   return {
     ...r,
+    stage: r.status === "returned" ? "returned" : r.picked_up_at ? "picked" : "paid",
     overdue_hours: o.hours,
     overdue_fee: o.fee,
     is_overdue: r.status === "active" && o.hours > 0,
@@ -228,7 +229,11 @@ app.post("/api/locker/unlock", wrap((req, res) => {
   if (!lockerId || !code) return bad(res, "Укажите постомат и код");
   const r = db.prepare(RENTAL_SELECT + " WHERE r.locker_id=? AND r.pickup_code=? AND r.status='active'").get(Number(lockerId), String(code));
   if (!r) return bad(res, "Неверный код или аренда не относится к этому постомату", 404);
-  res.json({ ok: true, cell_number: r.cell_number, item_name: r.item_name, message: `Ячейка №${r.cell_number} открыта. Заберите «${r.item_name}».` });
+  const pickup = !r.picked_up_at; // первое открытие это выдача, дальше ячейка открывается для возврата
+  if (pickup) db.prepare("UPDATE rentals SET picked_up_at=? WHERE id=?").run(iso(new Date()), r.id);
+  res.json({ ok: true, action: pickup ? "pickup" : "return", cell_number: r.cell_number, item_name: r.item_name,
+    message: pickup ? `Ячейка №${r.cell_number} открыта. Заберите «${r.item_name}».`
+      : `Ячейка №${r.cell_number} открыта для возврата. Положите «${r.item_name}», закройте дверцу и подтвердите возврат в «Мои аренды».` });
 }));
 
 // ---------- admin ----------

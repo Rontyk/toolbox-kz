@@ -33,9 +33,11 @@ db.ready.then(() => { const server = app.listen(0, async () => {
     r = await call("POST", "/rentals", { cellId: lk.cells[0].id, unit: "week", quantity: 1 }); assert.equal(r.status, 400); ok("валидация тарифа");
 
     // qr + terminal
+    r = await call("GET", "/rentals/mine"); assert.equal(r.data[0].stage, "paid"); ok("после оплаты этап «Оплачено»");
     r = await call("GET", `/rentals/${rid}/qr`); assert(r.data.dataUrl.startsWith("data:image/png")); ok("QR сгенерирован");
-    r = await call("POST", "/locker/unlock", { lockerId: 1, code }); assert(r.data.ok && r.data.cell_number === cell.number); ok("терминал открывает ячейку по коду");
-    r = await call("POST", "/locker/unlock", { lockerId: 1, code: "TOOLBOX:" + rid + ":" + code }); assert(r.data.ok); ok("терминал принимает QR-пейлоад");
+    r = await call("POST", "/locker/unlock", { lockerId: 1, code }); assert(r.data.ok && r.data.cell_number === cell.number && r.data.action === "pickup"); ok("терминал открывает ячейку по коду");
+    r = await call("POST", "/locker/unlock", { lockerId: 1, code: "TOOLBOX:" + rid + ":" + code }); assert(r.data.ok && r.data.action === "return"); ok("терминал принимает QR-пейлоад");
+    r = await call("GET", "/rentals/mine"); assert(r.data[0].stage === "picked" && r.data[0].picked_up_at); ok("после открытия ячейки этап «Забрано»");
     r = await call("POST", "/locker/unlock", { lockerId: 2, code }); assert.equal(r.status, 404); ok("код не работает в чужом постомате");
 
     // extend

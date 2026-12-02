@@ -70,6 +70,27 @@ async function route() {
 }
 window.addEventListener("hashchange", route);
 
+// ---------- путь аренды ----------
+const HOW = [
+  ["🔎", "Выберите", "Предмет, постомат и срок аренды."],
+  ["💳", "Оплатите", "Аренда и залог онлайн, сумма видна заранее."],
+  ["📱", "Откройте ячейку", "Покажите QR или введите код на постомате."],
+  ["↩️", "Верните", "В ту же ячейку. Вовремя вернули, залог освобождён."],
+];
+// current: номер шага (1–4), который подсвечивается
+const stepsHtml = (current = 0, note = "") => `<div class="steps">${HOW.map(([e, t, d], i) => `
+  <div class="step" ${i + 1 === current ? `style="border-color:var(--accent);background:#eaf5f3"` : ""}><div class="n">${i + 1}</div><b>${e} ${t}</b><p class="muted small">${d}</p>
+  ${i + 1 === current ? `<span class="tag">Вы здесь: ${esc(note)}</span>` : ""}</div>`).join("")}</div>`;
+
+const STAGES = [["paid", "Оплачено"], ["picked", "Забрано"], ["returned", "Возвращено"]];
+function stageHtml(r) {
+  const cur = STAGES.findIndex(s => s[0] === r.stage);
+  const passed = [true, !!r.picked_up_at, r.status === "returned"];
+  return `<div class="small">${STAGES.map(([, t], i) => i === cur
+    ? `<span class="tag" style="background:var(--accent);color:var(--dark)">● ${t}</span>`
+    : `<span class="tag ${passed[i] ? "" : "gray"}">${passed[i] ? "✓ " : ""}${t}</span>`).join(" → ")}</div>`;
+}
+
 // ---------- pages ----------
 async function home() {
   const items = (await api("/items")).slice(0, 4);
@@ -128,6 +149,8 @@ async function itemPage(id) {
       <p class="price">${money(it.price_hour)}/час · ${money(it.price_day)}/сутки</p>
       <p class="small muted">Залог ${money(it.deposit)} — холдируется на карте и возвращается после возврата предмета. Просрочка: ×1.5 от часового тарифа за каждый час.</p></div>
   </div>
+  <h2>Как это работает</h2>
+  ${stepsHtml()}
   <h2>Где забрать</h2>
   ${it.locations.length ? `<div class="tbl"><table><tr><th>Постомат</th><th>Адрес</th><th>Ячейка</th><th></th></tr>
   ${it.locations.map(l => `<tr><td><b>${esc(l.locker_name)}</b><br><span class="muted small">${esc(l.city)}</span></td><td>${esc(l.address)}</td>
@@ -218,8 +241,10 @@ async function account() {
   const rs = await api("/rentals/mine");
   const act = rs.filter(r => r.status === "active"), done = rs.filter(r => r.status !== "active");
   app.innerHTML = `<h1>Мои аренды</h1><p class="muted">${esc(state.user.name)} · ${esc(state.user.email)}</p>
+  ${act.length ? stepsHtml(act[0].stage === "paid" ? 3 : 4, act[0].item_name) : ""}
   <h2>Активные (${act.length})</h2>
   <div class="grid">${act.map(r => `<div class="card"><div class="emoji">${esc(r.emoji)}</div><h3>${esc(r.item_name)}</h3>
+    ${stageHtml(r)}
     <div class="small muted">${esc(r.locker_name)} · ячейка №${r.cell_number}</div>
     <div class="small">Вернуть до: <b>${fmtDT(r.due_at)}</b> ${r.is_overdue ? `<span class="tag red">просрочка ${r.overdue_hours} ч · +${money(r.overdue_fee)}</span>` : ""}</div>
     <div class="small">Оплачено: ${money(r.base_price)} · залог ${money(r.deposit)}</div>
@@ -227,8 +252,8 @@ async function account() {
     <button class="btn sm ghost" onclick="extendRental(${r.id})" ${r.is_overdue ? "disabled" : ""}>Продлить</button>
     <button class="btn sm danger" onclick="returnRental(${r.id})">Вернуть</button></div></div>`).join("") || `<p class="muted">Нет активных аренд. <a href="#/catalog">Выбрать предмет</a></p>`}</div>
   <h2>История</h2>
-  ${done.length ? `<div class="tbl"><table><tr><th>Предмет</th><th>Постомат</th><th>Период</th><th>Списано</th></tr>${done.map(r => `<tr>
-    <td>${esc(r.emoji)} ${esc(r.item_name)}</td><td>${esc(r.locker_name)}</td><td>${fmtDT(r.start_at)} → ${fmtDT(r.returned_at)}</td>
+  ${done.length ? `<div class="tbl"><table><tr><th>Предмет</th><th>Постомат</th><th>Период</th><th>Этап</th><th>Списано</th></tr>${done.map(r => `<tr>
+    <td>${esc(r.emoji)} ${esc(r.item_name)}</td><td>${esc(r.locker_name)}</td><td>${fmtDT(r.start_at)} → ${fmtDT(r.returned_at)}</td><td>${stageHtml(r)}</td>
     <td>${money(r.total_charged)}${r.extra_fee ? ` <span class="tag red">штраф ${money(r.extra_fee)}</span>` : ""}</td></tr>`).join("")}</table></div>` : `<p class="muted">Пока пусто</p>`}`;
 }
 
