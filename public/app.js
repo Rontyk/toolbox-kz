@@ -5,6 +5,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const money = n => Number(n || 0).toLocaleString("ru-RU") + " ₸";
 const fmtDT = s => s ? new Date(s).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
 
+const OVERDUE_MULTIPLIER = 1.5; // как на сервере
+
 let state = { user: null, token: localStorage.getItem("tb_token") };
 
 async function api(path, opts = {}) {
@@ -167,13 +169,17 @@ async function startRent({ cellId, itemId }) {
     <label>Тариф</label><select id="unit"><option value="hour">Почасовой — ${money(it.price_hour)}/час</option><option value="day">Посуточный — ${money(it.price_day)}/сутки</option></select>
     <label id="qlabel">Количество часов</label><input id="qty" type="number" min="1" value="2">
     <div class="sum" id="sum"></div>
+    <p class="small muted">Срок идёт с момента оплаты.</p>
+    <p class="small"><b>Залог возвращается после возврата предмета в постомат.</b></p>
+    <p class="small">Просрочка: ${money(it.price_hour * OVERDUE_MULTIPLIER)} за каждый начатый час (×1.5 от часового тарифа), удерживается из залога.</p>
     <div class="err" id="rerr"></div>
     <div class="row" style="margin-top:8px"><button class="btn" id="pay">Оплатить (демо)</button><button class="btn ghost" onclick="closeModal()">Отмена</button></div>`);
   const upd = () => {
-    const unit = $("#unit").value, q = Math.max(1, Number($("#qty").value) || 1);
+    const unit = $("#unit").value, q = Math.min(unit === "hour" ? 24 : 14, Math.max(1, Math.floor(Number($("#qty").value)) || 1));
     $("#qlabel").textContent = unit === "hour" ? "Количество часов (1–24)" : "Количество суток (1–14)";
     const base = q * (unit === "hour" ? it.price_hour : it.price_day);
-    $("#sum").innerHTML = `<div><span>Аренда</span><b>${money(base)}</b></div><div><span>Залог (холд)</span><b>${money(it.deposit)}</b></div><div><span>К оплате сейчас</span><b>${money(base + it.deposit)}</b></div>`;
+    const due = new Date(Date.now() + q * (unit === "hour" ? 1 : 24) * 3600e3);
+    $("#sum").innerHTML = `<div><span>Срок аренды</span><b>${q} ${unit === "hour" ? "ч" : "сут."}</b></div><div><span>Вернуть до</span><b>${fmtDT(due)}</b></div><div><span>Аренда</span><b>${money(base)}</b></div><div><span>Залог (холд)</span><b>${money(it.deposit)}</b></div><div><span>К оплате сейчас</span><b>${money(base + it.deposit)}</b></div>`;
   };
   $("#unit").onchange = upd; $("#qty").oninput = upd; upd();
   $("#pay").onclick = async () => {
