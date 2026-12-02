@@ -56,7 +56,7 @@ const routes = [
   [/^#\/?$/, home], [/^#\/catalog$/, catalog], [/^#\/item\/(\d+)$/, itemPage],
   [/^#\/lockers$/, lockers], [/^#\/locker\/(\d+)$/, lockerPage],
   [/^#\/login$/, loginPage], [/^#\/register$/, registerPage],
-  [/^#\/account$/, account], [/^#\/terminal$/, terminal], [/^#\/admin$/, admin],
+  [/^#\/account$/, account], [/^#\/terminal$/, terminal], [/^#\/admin$/, admin], [/^#\/rules$/, rules],
 ];
 async function route() {
   const h = location.hash || "#/";
@@ -153,6 +153,10 @@ async function itemPage(id) {
       <p class="price">${money(it.price_hour)}/час · ${money(it.price_day)}/сутки</p>
       <p class="small muted">Залог ${money(it.deposit)} — холдируется на карте и возвращается после возврата предмета. Просрочка: ×1.5 от часового тарифа за каждый час.</p></div>
   </div>
+  <h2>Состояние и комплект</h2>
+  <div class="card"><div><b>Состояние:</b> ${esc(it.condition || "не указано")}</div>
+    <div><b>В комплекте:</b> ${(it.accessories || "").split(",").map(s => s.trim()).filter(Boolean).map(s => `<span class="tag">${esc(s)}</span>`).join(" ") || "не указано"}</div>
+    <div class="small muted">Проверьте комплект при получении. Что считается повреждением, написано в <a href="#/rules">правилах</a>.</div></div>
   <h2>Как это работает</h2>
   ${stepsHtml()}
   <h2>Где забрать</h2>
@@ -174,6 +178,7 @@ async function startRent({ cellId, itemId }) {
     <p class="small muted">Срок идёт с момента оплаты.</p>
     <p class="small"><b>Залог возвращается после возврата предмета в постомат.</b></p>
     <p class="small">Просрочка: ${money(it.price_hour * OVERDUE_MULTIPLIER)} за каждый начатый час (×1.5 от часового тарифа), удерживается из залога.</p>
+    <p class="small muted">Нажимая «Оплатить», вы согласны с <a href="#/rules" target="_blank" rel="noopener">правилами и ответственностью</a>.</p>
     <div class="err" id="rerr"></div>
     <div class="row" style="margin-top:8px"><button class="btn" id="pay">Оплатить (демо)</button><button class="btn ghost" onclick="closeModal()">Отмена</button></div>`);
   const upd = () => {
@@ -313,6 +318,19 @@ async function returnRental(id, picked = true) {
   } catch (e) { toast(e.message, true); }
 }
 
+async function rules() {
+  const block = (t, list) => `<div class="card"><h3>${t}</h3><ul style="margin:0;padding-left:20px">${list.map(x => `<li>${x}</li>`).join("")}</ul></div>`;
+  app.innerHTML = `<h1>Правила и ответственность</h1><p class="muted">Коротко о залоге, повреждениях и поломках.</p>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+  ${block("Как оценивается повреждение", ["После возврата сотрудник сверяет предмет с описанием в блоке «Состояние и комплект».", "Проверяем внешний вид, работу и все предметы из комплекта.", "Если есть спор, смотрим фото и решаем вместе с вами."])}
+  ${block("Что считается повреждением", ["Трещины, сколы, погнутые или сломанные детали.", "Предмет не включается или работает хуже, чем при выдаче.", "Нет чего-то из комплекта.", "Следы воды, краски или вскрытия корпуса.", "Мелкие потёртости от обычной работы повреждением не считаются."])}
+  ${block("Что удерживается из залога", ["Просрочка: ×1.5 от часового тарифа за каждый начатый час.", "Стоимость ремонта или недостающей части.", "При утере предмета залог удерживается целиком.", "Удерживаем не больше суммы залога, остаток освобождается."])}
+  ${block("Что делать при поломке", ["Остановите работу и отключите предмет от сети.", "Сделайте фото и сразу напишите в поддержку.", "Не разбирайте и не чините предмет сами.", "Верните его в ту же ячейку или дождитесь ответа поддержки."])}
+  ${block("Поддержка", [supportHtml(), "Пишите, если не открывается ячейка, не хватает комплекта или предмет сломался."])}
+  </div>
+  <p class="small muted" style="margin-top:14px">Учебный проект: просрочку система считает сама, осмотр и удержание за повреждения в демо не автоматизированы.</p>`;
+}
+
 async function terminal() {
   const ls = await api("/lockers");
   app.innerHTML = `<h1 style="text-align:center">Эмулятор экрана постомата</h1>
@@ -375,10 +393,11 @@ function itemForm(i = {}) {
   openModal(`<h2 style="margin-top:0">${i.id ? "Изменить" : "Новый"} предмет</h2>
   <label>Название</label><input id="f_name" value="${esc(i.name || "")}"><label>Категория</label><input id="f_cat" value="${esc(i.category || "")}">
   <label>Эмодзи</label><input id="f_em" value="${esc(i.emoji || "🧰")}"><label>Описание</label><textarea id="f_desc" rows="2">${esc(i.description || "")}</textarea>
+  <label>Состояние</label><input id="f_cond" value="${esc(i.condition || "")}"><label>Комплект (через запятую)</label><input id="f_acc" value="${esc(i.accessories || "")}">
   <div class="row"><div style="flex:1"><label>₸/час</label><input id="f_ph" type="number" value="${i.price_hour ?? ""}"></div><div style="flex:1"><label>₸/сутки</label><input id="f_pd" type="number" value="${i.price_day ?? ""}"></div><div style="flex:1"><label>Залог</label><input id="f_dep" type="number" value="${i.deposit ?? ""}"></div></div>
   <div class="err" id="ferr"></div><div class="row"><button class="btn" id="fok">Сохранить</button><button class="btn ghost" onclick="closeModal()">Отмена</button></div>`);
   $("#fok").onclick = async () => {
-    const body = { name: $("#f_name").value, category: $("#f_cat").value, emoji: $("#f_em").value, description: $("#f_desc").value, price_hour: $("#f_ph").value, price_day: $("#f_pd").value, deposit: $("#f_dep").value };
+    const body = { name: $("#f_name").value, category: $("#f_cat").value, emoji: $("#f_em").value, description: $("#f_desc").value, condition: $("#f_cond").value, accessories: $("#f_acc").value, price_hour: $("#f_ph").value, price_day: $("#f_pd").value, deposit: $("#f_dep").value };
     try { await api(i.id ? `/admin/items/${i.id}` : "/admin/items", { method: i.id ? "PUT" : "POST", body }); closeModal(); toast("Сохранено"); admin(); }
     catch (e) { $("#ferr").textContent = e.message; }
   };

@@ -18,6 +18,8 @@ db.ready.then(() => { const server = app.listen(0, async () => {
     let r = await call("GET", "/lockers"); assert.equal(r.status, 200); assert(r.data.length >= 4); ok("список постоматов");
     r = await call("GET", "/items?q=перфоратор"); assert(r.data.length === 1); ok("поиск в каталоге");
 
+    r = await call("GET", "/items"); assert(r.data.every(i => i.condition && i.accessories)); ok("у всех предметов есть состояние и комплект");
+
     // auth
     r = await call("POST", "/auth/register", { name: "Тест", email: "t@t.kz", password: "123456" }); assert.equal(r.status, 201); token = r.data.token; ok("регистрация");
     r = await call("POST", "/auth/register", { name: "Тест", email: "t@t.kz", password: "123456" }); assert.equal(r.status, 409); ok("дубликат email отклонён");
@@ -76,8 +78,9 @@ db.ready.then(() => { const server = app.listen(0, async () => {
     r = await call("GET", "/admin/stats"); assert.equal(r.status, 403); ok("админка закрыта для обычного пользователя");
     const adm = (await call("POST", "/auth/login", { email: "admin@toolbox.kz", password: "admin123" }, null)).data.token;
     r = await call("GET", "/admin/stats", null, adm); assert.equal(r.status, 200); assert(r.data.revenue > 0); ok(`статистика админа (выручка ${r.data.revenue} ₸)`);
-    r = await call("POST", "/admin/items", { name: "Тест-дрель", category: "Инструмент", price_hour: 500, price_day: 2000, deposit: 5000 }, adm); assert.equal(r.status, 201); ok("админ добавил предмет");
+    r = await call("POST", "/admin/items", { name: "Тест-дрель", category: "Инструмент", price_hour: 500, price_day: 2000, deposit: 5000, condition: "Новое", accessories: "кейс" }, adm); assert.equal(r.status, 201); assert.equal(r.data.accessories, "кейс"); ok("админ добавил предмет");
     const newItem = r.data.id;
+    r = await call("PUT", `/admin/items/${newItem}`, { name: "Тест-дрель", category: "Инструмент", price_hour: 500, price_day: 2000, deposit: 5000, accessories: "кейс, бур" }, adm); assert(r.data.condition === "Новое" && r.data.accessories === "кейс, бур"); ok("админ меняет комплект, остальное сохраняется");
     r = await call("DELETE", `/admin/items/${newItem}`, null, adm); assert.equal(r.status, 200); ok("админ удалил предмет");
     r = await call("POST", "/admin/lockers", { name: "Тест", city: "Алматы", address: "ул. Тест 1", cells: 4 }, adm); assert.equal(r.status, 201); ok("админ создал постомат");
 

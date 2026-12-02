@@ -283,7 +283,8 @@ app.get("/api/admin/users", auth(), adminOnly, wrap((req, res) => {
 
 function itemFields(b) {
   const f = { name: (b.name || "").trim(), category: (b.category || "").trim(), description: b.description || "",
-    emoji: b.emoji || "🧰", price_hour: Number(b.price_hour), price_day: Number(b.price_day), deposit: Number(b.deposit || 0) };
+    emoji: b.emoji || "🧰", price_hour: Number(b.price_hour), price_day: Number(b.price_day), deposit: Number(b.deposit || 0),
+    condition: b.condition == null ? null : String(b.condition).trim(), accessories: b.accessories == null ? null : String(b.accessories).trim() };
   if (!f.name || !f.category) return { error: "Название и категория обязательны" };
   if (![f.price_hour, f.price_day, f.deposit].every(n => Number.isInteger(n) && n >= 0)) return { error: "Цены должны быть целыми числами ≥ 0" };
   return { f };
@@ -291,15 +292,15 @@ function itemFields(b) {
 
 app.post("/api/admin/items", auth(), adminOnly, wrap((req, res) => {
   const { f, error } = itemFields(req.body || {}); if (error) return bad(res, error);
-  const r = db.prepare("INSERT INTO items(name,category,description,emoji,price_hour,price_day,deposit) VALUES (?,?,?,?,?,?,?)")
-    .run(f.name, f.category, f.description, f.emoji, f.price_hour, f.price_day, f.deposit);
+  const r = db.prepare("INSERT INTO items(name,category,description,emoji,price_hour,price_day,deposit,condition,accessories) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(f.name, f.category, f.description, f.emoji, f.price_hour, f.price_day, f.deposit, f.condition || "", f.accessories || "");
   res.status(201).json(db.prepare("SELECT * FROM items WHERE id=?").get(Number(r.lastInsertRowid)));
 }));
 
 app.put("/api/admin/items/:id", auth(), adminOnly, wrap((req, res) => {
   const { f, error } = itemFields(req.body || {}); if (error) return bad(res, error);
-  const r = db.prepare("UPDATE items SET name=?,category=?,description=?,emoji=?,price_hour=?,price_day=?,deposit=? WHERE id=?")
-    .run(f.name, f.category, f.description, f.emoji, f.price_hour, f.price_day, f.deposit, Number(req.params.id));
+  const r = db.prepare("UPDATE items SET name=?,category=?,description=?,emoji=?,price_hour=?,price_day=?,deposit=?,condition=COALESCE(?,condition),accessories=COALESCE(?,accessories) WHERE id=?")
+    .run(f.name, f.category, f.description, f.emoji, f.price_hour, f.price_day, f.deposit, f.condition, f.accessories, Number(req.params.id));
   if (!r.changes) return bad(res, "Товар не найден", 404);
   res.json(db.prepare("SELECT * FROM items WHERE id=?").get(Number(req.params.id)));
 }));
