@@ -1,14 +1,22 @@
-import { createContext, use, type ReactNode } from "react";
+import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { useApi } from "../lib/api";
-import { keycloak } from "../lib/keycloak";
+import { authReady, keycloak } from "../lib/keycloak";
 import type { User } from "../types";
 
-const UserContext = createContext<{ user?: User; loading: boolean; reload: () => void }>({ loading: true, reload: () => {} });
+const UserContext = createContext<{ user?: User; ready: boolean; loading: boolean; reload: () => void }>({
+  ready: false,
+  loading: true,
+  reload: () => {},
+});
 
 export const useUser = () => use(UserContext);
 
 export function UserProvider({ children }: { children: ReactNode }) {
-  const { data, error, reload } = useApi<User>(keycloak.authenticated ? "/me" : null);
-  const loading = !!keycloak.authenticated && !data && !error;
-  return <UserContext value={{ user: data, loading, reload }}>{children}</UserContext>;
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    authReady.then(() => setReady(true));
+  }, []);
+  const { data, error, reload } = useApi<User>(ready && keycloak.authenticated ? "/me" : null);
+  const loading = !ready || (!!keycloak.authenticated && !data && !error);
+  return <UserContext value={{ user: data, ready, loading, reload }}>{children}</UserContext>;
 }

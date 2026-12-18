@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Link, NavLink, Route, Routes, useLocation } from "react-router";
+import { Link, NavLink, Outlet, Route, Routes, useLocation } from "react-router";
 import { ToastProvider } from "./components/Toast";
 import { UserProvider, useUser } from "./components/UserContext";
 import { login, logout } from "./lib/keycloak";
@@ -16,7 +16,7 @@ import { RulesPage } from "./pages/RulesPage";
 import { TerminalPage } from "./pages/TerminalPage";
 
 function Header() {
-  const { user } = useUser();
+  const { user, loading } = useUser();
   const tab = (to: string, text: string) => (
     <NavLink to={to} className={({ isActive }) => (isActive ? "on" : "")}>
       {text}
@@ -47,7 +47,7 @@ function Header() {
                 Выйти
               </button>
             </>
-          ) : (
+          ) : loading ? null : (
             <>
               <button className="link" onClick={() => login()}>
                 Войти
@@ -61,6 +61,11 @@ function Header() {
       </div>
     </header>
   );
+}
+
+function AfterAuth() {
+  const { ready } = useUser();
+  return ready ? <Outlet /> : <p className="muted">Проверяем вход…</p>;
 }
 
 function ScrollToTop() {
@@ -86,10 +91,12 @@ export function App() {
             <Route path="locker/:id" element={<LockerPage />} />
             <Route path="terminal" element={<TerminalPage />} />
             <Route path="rules" element={<RulesPage />} />
-            <Route path="register" element={<RegisterPage />} />
-            <Route path="documents" element={<DocumentsPage />} />
-            <Route path="account" element={<AccountPage />} />
-            <Route path="admin" element={<AdminPage />} />
+            <Route element={<AfterAuth />}>
+              <Route path="register" element={<RegisterPage />} />
+              <Route path="documents" element={<DocumentsPage />} />
+              <Route path="account" element={<AccountPage />} />
+              <Route path="admin" element={<AdminPage />} />
+            </Route>
             <Route
               path="*"
               element={

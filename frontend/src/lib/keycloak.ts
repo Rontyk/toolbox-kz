@@ -13,7 +13,7 @@ export const login = (path = here(), email?: string) =>
   keycloak.login({ redirectUri: location.origin + path, loginHint: email });
 export const logout = () => keycloak.logout({ redirectUri: location.origin + "/" });
 
-export async function initAuth() {
+async function initAuth() {
   try {
     await keycloak.init({
       onLoad: "check-sso",
@@ -24,3 +24,5 @@ export async function initAuth() {
     console.warn("Keycloak недоступен, сайт открыт без входа", e);
   }
 }
+
+export const authReady = initAuth();

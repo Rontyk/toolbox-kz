@@ -11,7 +11,7 @@ import { useUser } from "./UserContext";
 
 export function RentPanel({ details: { item, locations }, reload }: { details: ItemDetails; reload: () => void }) {
   const [params, setParams] = useSearchParams();
-  const { user } = useUser();
+  const { user, loading } = useUser();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [paid, setPaid] = useState<Rental | null>(null);
@@ -218,6 +218,10 @@ export function RentPanel({ details: { item, locations }, reload }: { details: I
           </Link>
           <p className="small">Один раз укажете ИИН и номер удостоверения, потом вернётесь сюда к оплате.</p>
         </>
+      ) : loading ? (
+        <button className="btn main wide" disabled>
+          Проверяем вход…
+        </button>
       ) : keycloak.authenticated ? (
         <button className="btn main wide" disabled={busy || late || !place} onClick={pay}>
           {bookedFor ? "Забронировать за" : "Оплатить"} {money(total)}
