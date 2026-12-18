@@ -43,8 +43,15 @@ public class DocumentService {
                 .param("id", userId).query(String.class).optional();
     }
 
+    public boolean isMissing(UUID userId) {
+        return properties.documents().required() && iinLast4(userId).isEmpty();
+    }
+
     @Transactional
     public void save(UUID userId, Documents documents) {
+        if (!properties.documents().required()) {
+            throw ApiException.badRequest("Это демо-сайт, документы здесь не нужны");
+        }
         String iin = documents.iin();
         LocalDate birthDate = Iin.birthDate(iin)
                 .orElseThrow(() -> ApiException.badRequest("Проверьте ИИН, в нём ошибка"));

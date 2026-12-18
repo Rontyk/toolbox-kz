@@ -126,6 +126,10 @@ services:
           type: web
           name: toolbox-kz-auth
           envVarKey: KEYCLOAK_BACKEND_SECRET
+      - key: DOCUMENTS_REQUIRED
+        value: "false"
+      - key: FLYWAY_LOCATIONS
+        value: classpath:db/migration,classpath:db/demo
       - key: DOCUMENTS_KEY
         generateValue: true
 

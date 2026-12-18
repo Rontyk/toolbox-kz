@@ -81,14 +81,12 @@ export function AccountPage() {
         <h1>Мои аренды</h1>
         <span className="muted">
           {user?.email}
-          {user &&
-            (user.iinLast4 ? (
-              `, ИИН •••• ${user.iinLast4}`
-            ) : (
-              <>
-                , <Link to="/documents?next=/account">заполнить документы</Link>
-              </>
-            ))}
+          {user?.iinLast4 && `, ИИН •••• ${user.iinLast4}`}
+          {user?.needsDocuments && (
+            <>
+              , <Link to="/documents?next=/account">заполнить документы</Link>
+            </>
+          )}
         </span>
       </div>
       {debt > 0 && (

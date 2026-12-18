@@ -1,7 +1,4 @@
-\set ON_ERROR_STOP on
-BEGIN;
-
-SELECT setseed(0.447);
+SELECT setseed(0.447), '${flyway:timestamp}';
 
 DELETE FROM rentals WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@example.com');
 DELETE FROM documents WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@example.com');
@@ -176,6 +173,22 @@ CROSS JOIN LATERAL (
 ) s
 JOIN people p ON p.n = v.person JOIN lockers l ON l.name = v.locker JOIN cells c ON c.locker_id = l.id AND c.number = v.number;
 
+INSERT INTO users (id, name, email, phone, role, created_at)
+VALUES ('6f1f5a52-9c0e-4a5e-8a51-3f0c2d7b1a01', 'Демо Пользователь', 'demo@toolbox.kz', '+77011111111', 'USER', now() - interval '12 days')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO draft
+SELECT u.id, c.id, v.unit, v.quantity, now() + v.start_in, now() + v.due_in, now() + v.start_in + interval '20 minutes',
+  now() + v.back_in, v.protected, FALSE, FALSE
+FROM (VALUES
+  ('ToolBox Алатау', 3, 'DAY', 1, interval '-70 hours', interval '-46 hours', interval '-49 hours', TRUE),
+  ('ToolBox Алатау', 6, 'HOUR', 4, interval '-44 hours', interval '-40 hours', interval '-38 hours 30 minutes', FALSE),
+  ('ToolBox Алатау', 5, 'HOUR', 5, interval '-20 hours', interval '-15 hours', interval '-16 hours', FALSE)
+) AS v (locker, number, unit, quantity, start_in, due_in, back_in, protected)
+JOIN users u ON u.id = '6f1f5a52-9c0e-4a5e-8a51-3f0c2d7b1a01'
+JOIN lockers l ON l.name = v.locker JOIN cells c ON c.locker_id = l.id AND c.number = v.number
+WHERE NOT EXISTS (SELECT 1 FROM rentals r WHERE r.user_id = u.id);
+
 INSERT INTO rentals (user_id, cell_id, item_id, locker_id, unit, quantity, start_at, due_at, pickup_until, picked_up_at,
   returned_at, status, pickup_code, base_price, protection_fee, item_value, overdue_hours, extra_fee, total_charged, debt, debt_paid_at)
 SELECT d.user_id, c.id, i.id, c.locker_id, d.unit, d.quantity, d.start_at, d.due_at,
@@ -199,7 +212,9 @@ CROSS JOIN LATERAL (
 CROSS JOIN LATERAL (
   SELECT least(round(o.late / 24 * i.price_day * 1.5 + least(o.late % 24 * i.price_hour * 1.5, i.price_day * 1.5)), i.item_value)::int AS fee
 ) f
-ORDER BY d.start_at;
+WHERE d.returned_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM rentals r WHERE r.cell_id = d.cell_id AND r.status = 'ACTIVE')
+ORDER BY d.start_at
+ON CONFLICT DO NOTHING;
 
 UPDATE users u SET created_at = least(u.created_at, f.first_start - interval '25 hours')
 FROM (SELECT user_id, min(least(start_at, returned_at)) AS first_start FROM rentals GROUP BY user_id) f
@@ -209,10 +224,3 @@ UPDATE cells c SET status = CASE WHEN EXISTS (
   SELECT 1 FROM rentals r WHERE r.cell_id = c.id AND r.status = 'ACTIVE' AND r.start_at <= now() AND (r.picked_up_at IS NOT NULL OR r.due_at > now())
 ) THEN 'RENTED' ELSE 'AVAILABLE' END
 WHERE c.status <> 'MAINTENANCE';
-
-COMMIT;
-
-SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM lockers) AS lockers, (SELECT count(*) FROM items) AS items,
-  (SELECT count(*) FROM cells WHERE item_id IS NOT NULL) AS filled_cells, count(*) AS rentals,
-  count(*) FILTER (WHERE status = 'ACTIVE') AS active, count(*) FILTER (WHERE debt > 0) AS debts, sum(total_charged - debt) AS revenue
-FROM rentals;

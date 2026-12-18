@@ -18,6 +18,6 @@ public record ToolboxProperties(
     public record Keycloak(String url, String realm, String clientId, String clientSecret) {
     }
 
-    public record Documents(String key, String salt) {
+    public record Documents(boolean required, String key, String salt) {
     }
 }

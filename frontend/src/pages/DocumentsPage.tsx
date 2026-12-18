@@ -28,7 +28,7 @@ export function DocumentsPage() {
       </div>
     );
   if (!user) return <Status error={loading ? undefined : "Не получилось загрузить профиль, обновите страницу"} />;
-  if (user.iinLast4) return <Navigate to={safePath(params.get("next"), "/account")} replace />;
+  if (!user.needsDocuments) return <Navigate to={safePath(params.get("next"), "/account")} replace />;
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();

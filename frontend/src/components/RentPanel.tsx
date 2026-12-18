@@ -211,7 +211,7 @@ export function RentPanel({ details: { item, locations }, reload }: { details: I
             Оплатить долг
           </Link>
         </>
-      ) : user && !user.iinLast4 ? (
+      ) : user?.needsDocuments ? (
         <>
           <Link className="btn main wide" to={`/documents?next=${encodeURIComponent(here())}`}>
             Дальше: документы

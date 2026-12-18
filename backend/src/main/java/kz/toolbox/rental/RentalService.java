@@ -63,7 +63,7 @@ public class RentalService {
         if (start.isAfter(now.plus(BOOKING_HORIZON))) {
             throw ApiException.badRequest("Забронировать можно не дальше чем на 14 дней вперёд");
         }
-        if (documents.iinLast4(current.getId()).isEmpty()) {
+        if (documents.isMissing(current.getId())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Сначала заполните документы");
         }
         AppUser user = users.lockById(current.getId()).orElseThrow();

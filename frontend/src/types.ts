@@ -111,6 +111,7 @@ export interface User {
   phone: string | null;
   role: "USER" | "ADMIN";
   iinLast4: string | null;
+  needsDocuments: boolean;
   debt: number;
 }
 

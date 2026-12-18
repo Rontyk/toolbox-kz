@@ -15,13 +15,13 @@ public class UserController {
     private final DocumentService documents;
 
     public record Me(UUID id, String name, String email, String phone, AppUser.Role role, String iinLast4,
-                     long debt) {
+                     boolean needsDocuments, long debt) {
     }
 
     @GetMapping("/api/me")
     Me me(@AuthenticationPrincipal Jwt jwt) {
         AppUser user = users.current(jwt);
         return new Me(user.getId(), user.getName(), user.getEmail(), user.getPhone(), user.getRole(),
-                documents.iinLast4(user.getId()).orElse(null), users.debt(user.getId()));
+                documents.iinLast4(user.getId()).orElse(null), documents.isMissing(user.getId()), users.debt(user.getId()));
     }
 }
