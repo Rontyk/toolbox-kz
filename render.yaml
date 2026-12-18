@@ -1,0 +1,150 @@
+databases:
+  - name: toolbox-kz-db
+    plan: free
+    region: frankfurt
+    databaseName: toolbox
+    user: toolbox
+    postgresMajorVersion: "17"
+    ipAllowList: []
+
+services:
+  - type: keyvalue
+    name: toolbox-kz-redis
+    plan: free
+    region: frankfurt
+    ipAllowList: []
+
+  - type: web
+    name: toolbox-kz-auth
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: spring-react
+    dockerfilePath: ./infra/render/keycloak.Dockerfile
+    dockerContext: ./infra
+    healthCheckPath: /realms/toolbox
+    buildFilter:
+      paths:
+        - infra/render/**
+        - infra/keycloak/**
+        - infra/keycloak-theme/**
+    envVars:
+      - key: PORT
+        value: 8080
+      - key: KC_HTTP_ENABLED
+        value: "true"
+      - key: KC_PROXY_HEADERS
+        value: xforwarded
+      - key: KC_HOSTNAME
+        value: https://toolbox-kz-auth.onrender.com
+      - key: SITE_URL
+        value: https://toolbox-kz-web.onrender.com
+      - key: KC_DB_POOL_MAX_SIZE
+        value: 10
+      - key: KC_DB_URL_HOST
+        fromDatabase:
+          name: toolbox-kz-db
+          property: host
+      - key: KC_DB_URL_PORT
+        fromDatabase:
+          name: toolbox-kz-db
+          property: port
+      - key: KC_DB_URL_DATABASE
+        fromDatabase:
+          name: toolbox-kz-db
+          property: database
+      - key: KC_DB_USERNAME
+        fromDatabase:
+          name: toolbox-kz-db
+          property: user
+      - key: KC_DB_PASSWORD
+        fromDatabase:
+          name: toolbox-kz-db
+          property: password
+      - key: KC_BOOTSTRAP_ADMIN_USERNAME
+        value: admin
+      - key: KC_BOOTSTRAP_ADMIN_PASSWORD
+        generateValue: true
+      - key: KEYCLOAK_BACKEND_SECRET
+        generateValue: true
+
+  - type: web
+    name: toolbox-kz-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: spring-react
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: PORT
+        value: 8080
+      - key: JAVA_TOOL_OPTIONS
+        value: -Xmx200m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=48m -Xss512k
+      - key: DB_SCHEMA
+        value: toolbox
+      - key: DB_HOST
+        fromDatabase:
+          name: toolbox-kz-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: toolbox-kz-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: toolbox-kz-db
+          property: database
+      - key: DB_USER
+        fromDatabase:
+          name: toolbox-kz-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: toolbox-kz-db
+          property: password
+      - key: REDIS_HOST
+        fromService:
+          type: keyvalue
+          name: toolbox-kz-redis
+          property: host
+      - key: REDIS_PORT
+        fromService:
+          type: keyvalue
+          name: toolbox-kz-redis
+          property: port
+      - key: KEYCLOAK_URL
+        value: https://toolbox-kz-auth.onrender.com
+      - key: KEYCLOAK_ISSUER
+        value: https://toolbox-kz-auth.onrender.com/realms/toolbox
+      - key: KEYCLOAK_JWKS
+        value: https://toolbox-kz-auth.onrender.com/realms/toolbox/protocol/openid-connect/certs
+      - key: KEYCLOAK_BACKEND_SECRET
+        fromService:
+          type: web
+          name: toolbox-kz-auth
+          envVarKey: KEYCLOAK_BACKEND_SECRET
+      - key: DOCUMENTS_KEY
+        generateValue: true
+
+  - type: web
+    name: toolbox-kz-web
+    runtime: static
+    branch: spring-react
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: VITE_KEYCLOAK_URL
+        value: https://toolbox-kz-auth.onrender.com
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://toolbox-kz-api.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html

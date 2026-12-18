@@ -1,0 +1,67 @@
+spring:
+  application:
+    name: toolbox
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5434}/${DB_NAME:toolbox}?currentSchema=${DB_SCHEMA:public}
+    username: ${DB_USER:toolbox}
+    password: ${DB_PASSWORD:toolbox}
+  flyway:
+    default-schema: ${DB_SCHEMA:public}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6380}
+  cache:
+    type: redis
+    redis:
+      time-to-live: 1m
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1026}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/toolbox}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/toolbox/protocol/openid-connect/certs}
+          audiences: toolbox-api
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: native
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  health:
+    mail:
+      enabled: false
+
+springdoc:
+  api-docs:
+    path: /api/docs
+  swagger-ui:
+    path: /api/swagger
+
+toolbox:
+  mail-from: ToolBox KZ <noreply@toolbox.kz>
+  zone: Asia/Qyzylorda
+  pickup-window: 24h
+  unlock-attempts: 10
+  unlock-window: 1m
+  registrations-per-hour: 20
+  keycloak:
+    url: ${KEYCLOAK_URL:http://localhost:8180}
+    realm: toolbox
+    client-id: toolbox-backend
+    client-secret: ${KEYCLOAK_BACKEND_SECRET:local-dev-only}
+  documents:
+    key: ${DOCUMENTS_KEY:local-dev-only}
+    salt: ${DOCUMENTS_SALT:6c6f63616c646576}
